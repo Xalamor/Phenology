@@ -1,0 +1,8 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/(app)/profile/page": "app/(app)/profile/page.js",
+  "/(public)/observations/page": "app/(public)/observations/page.js",
+  "/(app)/observations/new/page": "app/(app)/observations/new/page.js",
+  "/(public)/knowledge/page": "app/(public)/knowledge/page.js",
+  "/(public)/map/page": "app/(public)/map/page.js"
+}
