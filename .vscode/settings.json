@@ -1,0 +1,33 @@
+{
+  "files.watcherExclude": {
+    "**/.git/**": true,
+    "**/node_modules/**": true,
+    "**/.next/**": true,
+    "**/dist/**": true,
+    "**/.turbo/**": true,
+    "**/_workspace_archive/**": true,
+    "**/*.bak": true,
+    "**/*.bak*": true
+  },
+  "search.exclude": {
+    "**/node_modules/**": true,
+    "**/.next/**": true,
+    "**/dist/**": true,
+    "**/_workspace_archive/**": true,
+    "**/*.bak": true,
+    "**/*.bak*": true
+  },
+  "files.exclude": {
+    "**/_workspace_archive": true,
+    "**/_workspace_archive/**": true,
+    "**/*.bak": true,
+    "**/*.bak*": true
+  },
+  "typescript.tsserver.maxTsServerMemory": 2048,
+  "typescript.tsserver.watchOptions": {
+    "watchFile": "useFsEventsOnParentDirectory",
+    "watchDirectory": "useFsEvents",
+    "fallbackPolling": "dynamicPriority",
+    "synchronousWatchDirectory": false
+  }
+}
