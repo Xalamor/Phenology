@@ -1,0 +1,175 @@
+"use client";
+
+import { getMapHeat, getMapObservations, type MapFeature } from "@/lib/api/observations";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+
+type Mode = "points" | "heat";
+
+const CATEGORY_OPTIONS = [
+  "",
+  "Растения",
+  "Животные",
+  "Погода",
+  "Водоёмы",
+  "Почва",
+];
+
+function yandexWidgetUrl(lat: number, lng: number): string {
+  const ll = `${lng},${lat}`;
+  return `https://yandex.ru/map-widget/v1/?ll=${encodeURIComponent(ll)}&z=6`;
+}
+
+function yandexPointUrl(lat: number, lng: number): string {
+  const ll = `${lng},${lat}`;
+  return `https://yandex.ru/maps/?ll=${encodeURIComponent(ll)}&pt=${encodeURIComponent(ll)}&z=12`;
+}
+
+export default function MapPage() {
+  const [mode, setMode] = useState<Mode>("points");
+  const [category, setCategory] = useState("");
+  const [features, setFeatures] = useState<MapFeature[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    async function loadData(): Promise<void> {
+      setIsLoading(true);
+      setError("");
+
+      try {
+        const response =
+          mode === "points"
+            ? await getMapObservations({ category: category || undefined })
+            : await getMapHeat(category || undefined);
+
+        setFeatures(response.features);
+        setSelectedId(response.features[0]?.properties.id ?? null);
+      } catch (loadError) {
+        const message = loadError instanceof Error ? loadError.message : "Не удалось загрузить данные карты";
+        setError(message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    loadData();
+  }, [mode, category]);
+
+  const selectedFeature = useMemo(() => {
+    if (!features.length) return null;
+
+    if (!selectedId) {
+      return features[0];
+    }
+
+    return features.find((item) => item.properties.id === selectedId) ?? features[0];
+  }, [features, selectedId]);
+
+  const mapCenter = selectedFeature
+    ? {
+        lat: selectedFeature.geometry.coordinates[1],
+        lng: selectedFeature.geometry.coordinates[0],
+      }
+    : { lat: 62.0272, lng: 129.7326 };
+
+  return (
+    <main className="map-page">
+      <div className="container">
+        <section className="map-page__hero">
+          <div>
+            <span className="eyebrow">Карта наблюдений</span>
+            <h1>Карта наблюдений</h1>
+          </div>
+
+          <div className="map-page__hero-actions">
+            <Link href="/observations" className="btn btn--secondary">
+              Открыть каталог
+            </Link>
+            <Link href="/observations/new" className="btn btn--primary">
+              Добавить наблюдение
+            </Link>
+          </div>
+        </section>
+
+        <section className="map-dashboard">
+          <aside className="card map-sidebar">
+            <div className="map-sidebar__header">
+              <span className="eyebrow">Фильтры</span>
+              <h2>Источник карты</h2>
+            </div>
+
+            <div className="form-stack">
+              <div className="form-field">
+                <label htmlFor="mode">Режим</label>
+                <select id="mode" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+                  <option value="points">Точки наблюдений</option>
+                  <option value="heat">Тепловая агрегация</option>
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="category">Категория</label>
+                <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Все категории</option>
+                  {CATEGORY_OPTIONS.filter(Boolean).map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="map-sidebar__stats">
+              <article className="map-mini-stat">
+                <span>Точек из API</span>
+                <strong>{features.length}</strong>
+              </article>
+              <article className="map-mini-stat">
+                <span>Режим</span>
+                <strong>{mode === "points" ? "Points" : "Heat"}</strong>
+              </article>
+            </div>
+
+            {error && <div className="form-error">{error}</div>}
+          </aside>
+
+          <section className="card map-main-card">
+            <div className="map-main-card__header">
+              <div>
+                <span className="eyebrow">Карта</span>
+                <h2>Яндекс.Карты</h2>
+              </div>
+              <a
+                className="btn btn--secondary btn--sm"
+                href={yandexPointUrl(mapCenter.lat, mapCenter.lng)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Открыть в Яндекс
+              </a>
+            </div>
+
+            <div className="map-canvas" style={{ padding: 0, overflow: "hidden" }}>
+              <iframe
+                title="Яндекс карта"
+                src={yandexWidgetUrl(mapCenter.lat, mapCenter.lng)}
+                width="100%"
+                height="420"
+                frameBorder={0}
+                allowFullScreen
+              />
+            </div>
+
+            {isLoading ? <div className="empty-soft">Загрузка карты...</div> : null}
+            {!isLoading && features.length === 0 ? (
+              <div className="empty-soft">Нет наблюдений с координатами для выбранного фильтра.</div>
+            ) : null}
+          </section>
+        </section>
+      </div>
+    </main>
+  );
+}

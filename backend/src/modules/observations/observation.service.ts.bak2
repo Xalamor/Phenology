@@ -1,0 +1,173 @@
+import { db } from "../../config/firebase";
+import {
+    CreateObservationDto,
+    MyObservationsQueryDto,
+    ObservationStatus,
+    ObservationSummaryDto,
+} from "./observation.schemas";
+
+type ObservationCoordinates = {
+  lat: number;
+  lng: number;
+};
+
+type ObservationDocument = {
+  title: string;
+  description: string;
+  category: string;
+  coordinates: ObservationCoordinates;
+  regionId: string | null;
+  images: string[];
+  authorId: string;
+  status: ObservationStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ObservationResponseDto = ObservationDocument & {
+  id: string;
+};
+
+type MyObservationsResponseDto = {
+  items: ObservationSummaryDto[];
+  total: number;
+  page: number;
+  limit: number;
+};
+
+type ModerationStatus = "approved" | "rejected" | "needs_revision";
+
+function mapObservationSnapshot(
+  snapshot: FirebaseFirestore.DocumentSnapshot
+): ObservationResponseDto {
+  const data = snapshot.data() as ObservationDocument;
+
+  return {
+    id: snapshot.id,
+    ...data,
+  };
+}
+
+function mapObservationSummary(
+  snapshot: FirebaseFirestore.QueryDocumentSnapshot
+): ObservationSummaryDto {
+  const data = snapshot.data() as ObservationDocument;
+
+  return {
+    id: snapshot.id,
+    title: data.title,
+    category: data.category,
+    status: data.status,
+    createdAt: data.createdAt,
+    updatedAt: data.updatedAt,
+    coordinates: data.coordinates,
+    previewImage: data.images[0],
+  };
+}
+
+export async function createObservation(
+  authorId: string,
+  dto: CreateObservationDto
+) : Promise<ObservationResponseDto> {
+  const now = new Date().toISOString();
+
+  const payload: ObservationDocument = {
+    title: dto.title,
+    description: dto.description,
+    category: dto.category,
+    coordinates: dto.coordinates,
+    regionId: dto.regionId ?? null,
+    images: dto.images,
+    authorId,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const ref = await db.collection("observations").add({
+    ...payload,
+  });
+
+  const snap = await ref.get();
+  return mapObservationSnapshot(snap);
+}
+
+export async function listApprovedObservations(): Promise<ObservationResponseDto[]> {
+  const snapshot = await db
+    .collection("observations")
+    .where("status", "==", "approved")
+    .orderBy("createdAt", "desc")
+    .get();
+
+  return snapshot.docs.map((doc) => mapObservationSnapshot(doc));
+}
+
+export async function getObservationById(id: string): Promise<ObservationResponseDto | null> {
+  const snap = await db.collection("observations").doc(id).get();
+
+  if (!snap.exists) {
+    return null;
+  }
+
+  return mapObservationSnapshot(snap);
+}
+
+export async function listMyObservations(
+  authorId: string,
+  query: MyObservationsQueryDto
+): Promise<MyObservationsResponseDto> {
+  const page = query.page;
+  const limit = query.limit;
+  const offset = (page - 1) * limit;
+
+  let collectionQuery: FirebaseFirestore.Query = db
+    .collection("observations")
+    .where("authorId", "==", authorId);
+
+  if (query.status) {
+    collectionQuery = collectionQuery.where("status", "==", query.status);
+  }
+
+  const sortedQuery = collectionQuery.orderBy(query.sortBy, query.sortOrder);
+
+  const totalSnapshot = await sortedQuery.get();
+  const total = totalSnapshot.size;
+
+  const pageSnapshot = await sortedQuery.offset(offset).limit(limit).get();
+  const items = pageSnapshot.docs.map((doc) => mapObservationSummary(doc));
+
+  return {
+    items,
+    total,
+    page,
+    limit,
+  };
+}
+
+export async function updateObservationStatus(
+  id: string,
+  status: ModerationStatus,
+  moderatorUid: string,
+  comment?: string
+): Promise<ObservationResponseDto> {
+  const ref = db.collection("observations").doc(id);
+
+  await ref.set(
+    {
+      status,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  await db.collection("moderation_logs").add({
+    observationId: id,
+    moderatorUid,
+    action: status,
+    comment: comment || "",
+    createdAt: new Date().toISOString(),
+  });
+
+  const snap = await ref.get();
+  return mapObservationSnapshot(snap);
+}

@@ -1,0 +1,98 @@
+import { db } from "../../config/firebase";
+import { CreateObservationDto } from "./observation.schemas";
+
+export async function createObservation(
+  authorId: string,
+  dto: CreateObservationDto
+) {
+  const ref = await db.collection("observations").add({
+    title: dto.title,
+    description: dto.description,
+    category: dto.category,
+    coordinates: dto.coordinates,
+    regionId: dto.regionId || null,
+    images: dto.images || [],
+    authorId,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+
+  const snap = await ref.get();
+
+  return {
+    id: snap.id,
+    ...snap.data(),
+  };
+}
+
+export async function listApprovedObservations() {
+  const snapshot = await db
+    .collection("observations")
+    .where("status", "==", "approved")
+    .orderBy("createdAt", "desc")
+    .get();
+
+  return snapshot.docs.map((doc) => ({
+    id: doc.id,
+    ...doc.data(),
+  }));
+}
+
+export async function getObservationById(id: string) {
+  const snap = await db.collection("observations").doc(id).get();
+
+  if (!snap.exists) {
+    return null;
+  }
+
+  return {
+    id: snap.id,
+    ...snap.data(),
+  };
+}
+
+export async function listMyObservations(authorId: string) {
+  const snapshot = await db
+    .collection("observations")
+    .where("authorId", "==", authorId)
+    .orderBy("createdAt", "desc")
+    .get();
+
+  return snapshot.docs.map((doc) => ({
+    id: doc.id,
+    ...doc.data(),
+  }));
+}
+
+export async function updateObservationStatus(
+  id: string,
+  status: "approved" | "rejected" | "needs_revision",
+  moderatorUid: string,
+  comment?: string
+) {
+  const ref = db.collection("observations").doc(id);
+
+  await ref.set(
+    {
+      status,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  await db.collection("moderation_logs").add({
+    observationId: id,
+    moderatorUid,
+    action: status,
+    comment: comment || "",
+    createdAt: new Date().toISOString(),
+  });
+
+  const snap = await ref.get();
+
+  return {
+    id: snap.id,
+    ...snap.data(),
+  };
+}

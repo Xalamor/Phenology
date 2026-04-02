@@ -1,0 +1,182 @@
+"use client";
+
+import { getObservations, type ObservationDto } from "@/lib/api/observations";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+
+type ViewMode = "grid" | "compact";
+
+const CATEGORY_OPTIONS = [
+  "Все категории",
+  "Растения",
+  "Животные",
+  "Погода",
+  "Водоёмы",
+  "Почва",
+];
+
+export default function ObservationsPage() {
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("Все категории");
+  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [items, setItems] = useState<ObservationDto[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    async function loadData(): Promise<void> {
+      setIsLoading(true);
+      setError("");
+
+      try {
+        const data = await getObservations();
+        setItems(data);
+      } catch (loadError) {
+        const message = loadError instanceof Error ? loadError.message : "Не удалось загрузить наблюдения";
+        setError(message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    loadData();
+  }, []);
+
+  const filtered = useMemo(() => {
+    return items.filter((item) => {
+      const matchesQuery =
+        !query.trim() ||
+        item.title.toLowerCase().includes(query.toLowerCase()) ||
+        item.description.toLowerCase().includes(query.toLowerCase()) ||
+        item.category.toLowerCase().includes(query.toLowerCase());
+
+      const matchesCategory = category === "Все категории" || item.category === category;
+
+      return matchesQuery && matchesCategory;
+    });
+  }, [items, query, category]);
+
+  return (
+    <main className="observations-page">
+      <div className="container">
+        <section className="observations-hero">
+          <div>
+            <span className="eyebrow">Публичный каталог</span>
+            <h1>Наблюдения пользователей</h1>
+            <p>Список теперь загружается напрямую из backend API.</p>
+          </div>
+
+          <div className="observations-hero__actions">
+            <Link href="/map" className="btn btn--secondary">
+              Открыть карту
+            </Link>
+            <Link href="/observations/new" className="btn btn--primary">
+              Создать наблюдение
+            </Link>
+          </div>
+        </section>
+
+        <section className="observations-layout">
+          <aside className="card observations-filters">
+            <div className="form-stack">
+              <div className="form-field">
+                <label htmlFor="search">Поиск</label>
+                <input
+                  id="search"
+                  type="text"
+                  placeholder="Название, описание, категория..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="category">Категория</label>
+                <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {CATEGORY_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </aside>
+
+          <section className="card observations-content">
+            <div className="observations-content__header">
+              <div>
+                <span className="eyebrow">Результаты</span>
+                <h2>Найдено: {filtered.length}</h2>
+              </div>
+
+              <div className="catalog-toolbar">
+                <button
+                  type="button"
+                  className={`view-toggle ${viewMode === "grid" ? "is-active" : ""}`}
+                  onClick={() => setViewMode("grid")}
+                >
+                  Сетка
+                </button>
+                <button
+                  type="button"
+                  className={`view-toggle ${viewMode === "compact" ? "is-active" : ""}`}
+                  onClick={() => setViewMode("compact")}
+                >
+                  Список
+                </button>
+              </div>
+            </div>
+
+            {error && <div className="form-error">{error}</div>}
+
+            {isLoading ? (
+              <div className="empty-soft">Загрузка...</div>
+            ) : filtered.length === 0 ? (
+              <div className="empty-state-large">
+                <div className="empty-state-large__icon">○</div>
+                <h3>По вашему запросу ничего не найдено</h3>
+              </div>
+            ) : (
+              <div className={viewMode === "grid" ? "catalog-grid" : "catalog-list"}>
+                {filtered.map((item) => (
+                  <article
+                    key={item.id}
+                    className={`card catalog-card ${viewMode === "compact" ? "catalog-card--horizontal" : ""}`}
+                  >
+                    <div className="catalog-card__body">
+                      <div className="catalog-card__top">
+                        <span className="badge badge--soft">{item.category}</span>
+                        <span className="muted">{new Date(item.createdAt).toLocaleDateString("ru-RU")}</span>
+                      </div>
+
+                      <h3>{item.title}</h3>
+
+                      <div className="catalog-card__meta">
+                        <span>
+                          {item.coordinates.lat.toFixed(4)}, {item.coordinates.lng.toFixed(4)}
+                        </span>
+                        <span>Статус: {item.status}</span>
+                      </div>
+
+                      <p>{item.description}</p>
+
+                      <div className="catalog-card__actions">
+                        <Link href={`/observations/${item.id}`} className="btn btn--secondary btn--sm">
+                          Открыть карточку
+                        </Link>
+                        <Link href="/map" className="text-link">
+                          Показать на карте
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </section>
+      </div>
+    </main>
+  );
+}

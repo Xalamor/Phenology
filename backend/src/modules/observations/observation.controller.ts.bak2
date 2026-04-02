@@ -1,0 +1,89 @@
+import { FastifyInstance } from "fastify";
+import { adminMiddleware } from "../../common/middleware/admin";
+import { authMiddleware } from "../../common/middleware/auth";
+import { AuthenticatedRequest } from "../../common/types/auth-request";
+import {
+    createObservationSchema,
+    myObservationsQuerySchema,
+} from "./observation.schemas";
+import {
+    createObservation,
+    getObservationById,
+    listApprovedObservations,
+    listMyObservations,
+    updateObservationStatus,
+} from "./observation.service";
+
+export async function registerObservationRoutes(app: FastifyInstance) {
+  app.get("/observations", async () => {
+    return await listApprovedObservations();
+  });
+
+  app.get("/observations/:id", async (request, reply) => {
+    const params = request.params as { id: string };
+    const data = await getObservationById(params.id);
+
+    if (!data) {
+      return reply.status(404).send({ message: "Observation not found" });
+    }
+
+    return data;
+  });
+
+  app.post("/observations", { preHandler: [authMiddleware] }, async (request, reply) => {
+    const parsed = createObservationSchema.safeParse(request.body);
+
+    if (!parsed.success) {
+      return reply.status(400).send({
+        message: "Validation failed",
+        errors: parsed.error.flatten(),
+      });
+    }
+
+    const authRequest = request as AuthenticatedRequest;
+    const created = await createObservation(authRequest.user.uid, parsed.data);
+
+    return reply.status(201).send(created);
+  });
+
+  app.get("/my/observations", { preHandler: [authMiddleware] }, async (request, reply) => {
+    const parsedQuery = myObservationsQuerySchema.safeParse(request.query);
+
+    if (!parsedQuery.success) {
+      return reply.status(400).send({
+        message: "Validation failed",
+        errors: parsedQuery.error.flatten(),
+      });
+    }
+
+    const authRequest = request as AuthenticatedRequest;
+    return await listMyObservations(authRequest.user.uid, parsedQuery.data);
+  });
+
+  app.patch(
+    "/admin/observations/:id/status",
+    { preHandler: [authMiddleware, adminMiddleware] },
+    async (request, reply) => {
+      const params = request.params as { id: string };
+      const body = request.body as {
+        status: "approved" | "rejected" | "needs_revision";
+        comment?: string;
+      };
+
+      if (!["approved", "rejected", "needs_revision"].includes(body.status)) {
+        return reply.status(400).send({ message: "Invalid status" });
+      }
+
+      const authRequest = request as AuthenticatedRequest;
+
+      const updated = await updateObservationStatus(
+        params.id,
+        body.status,
+        authRequest.user.uid,
+        body.comment
+      );
+
+      return updated;
+    }
+  );
+}

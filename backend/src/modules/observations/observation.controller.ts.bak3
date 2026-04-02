@@ -1,0 +1,165 @@
+import { FastifyInstance } from "fastify";
+import { adminMiddleware } from "../../common/middleware/admin";
+import { authMiddleware } from "../../common/middleware/auth";
+import { AuthenticatedRequest } from "../../common/types/auth-request";
+import { db } from "../../config/firebase";
+import { uploadObservationImages } from "./image.service";
+import {
+    createObservationSchema,
+    myObservationsQuerySchema,
+} from "./observation.schemas";
+import {
+    createObservation,
+    getObservationById,
+    listApprovedObservations,
+    listMyObservations,
+    updateObservationStatus,
+} from "./observation.service";
+
+export async function registerObservationRoutes(app: FastifyInstance) {
+  app.get("/observations", async () => {
+    return await listApprovedObservations();
+  });
+
+  app.get("/observations/:id", async (request, reply) => {
+    const params = request.params as { id: string };
+    const data = await getObservationById(params.id);
+
+    if (!data) {
+      return reply.status(404).send({ message: "Observation not found" });
+    }
+
+    return data;
+  });
+
+  app.post("/observations", { preHandler: [authMiddleware] }, async (request, reply) => {
+    const parsed = createObservationSchema.safeParse(request.body);
+
+    if (!parsed.success) {
+      return reply.status(400).send({
+        message: "Validation failed",
+        errors: parsed.error.flatten(),
+      });
+    }
+
+    const authRequest = request as AuthenticatedRequest;
+    const created = await createObservation(authRequest.user.uid, parsed.data);
+
+    return reply.status(201).send(created);
+  });
+
+  app.get("/my/observations", { preHandler: [authMiddleware] }, async (request, reply) => {
+    const parsedQuery = myObservationsQuerySchema.safeParse(request.query);
+
+    if (!parsedQuery.success) {
+      return reply.status(400).send({
+        message: "Validation failed",
+        errors: parsedQuery.error.flatten(),
+      });
+    }
+
+    const authRequest = request as AuthenticatedRequest;
+    return await listMyObservations(authRequest.user.uid, parsedQuery.data);
+  });
+
+  app.patch(
+    "/admin/observations/:id/status",
+    { preHandler: [authMiddleware, adminMiddleware] },
+    async (request, reply) => {
+      const params = request.params as { id: string };
+      const body = request.body as {
+        status: "approved" | "rejected" | "needs_revision";
+        comment?: string;
+      };
+
+      if (!["approved", "rejected", "needs_revision"].includes(body.status)) {
+        return reply.status(400).send({ message: "Invalid status" });
+      }
+
+      const authRequest = request as AuthenticatedRequest;
+
+      const updated = await updateObservationStatus(
+        params.id,
+        body.status,
+        authRequest.user.uid,
+        body.comment
+      );
+
+      return updated;
+    }
+  );
+
+  app.post(
+    "/observations/:id/images",
+    { preHandler: [authMiddleware] },
+    async (request, reply) => {
+      const params = request.params as { id: string };
+      const authRequest = request as AuthenticatedRequest;
+      const uid = authRequest.user.uid;
+
+      const observationSnap = await db
+        .collection("observations")
+        .doc(params.id)
+        .get();
+
+      if (!observationSnap.exists) {
+        return reply.status(404).send({ message: "Observation not found" });
+      }
+
+      const observationData = observationSnap.data()!;
+
+      if (observationData.authorId !== uid) {
+        return reply.status(403).send({ message: "Forbidden: not the author" });
+      }
+
+      const parts = (request as any).files();
+      const files: { mimetype: string; data: Buffer }[] = [];
+
+      for await (const part of parts) {
+        files.push({
+          mimetype: part.mimetype,
+          data: await part.toBuffer(),
+        });
+      }
+
+      if (files.length === 0) {
+        return reply.status(400).send({ message: "No files uploaded" });
+      }
+
+      const result = await uploadObservationImages(params.id, uid, files);
+
+      const existingImages: string[] = observationData.images || [];
+      const updatedImages = [...existingImages, ...result.uploadedImages];
+
+      const updatePayload: Record<string, unknown> = {
+        images: updatedImages,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const firstExifWithCoords = result.exifData.find(
+        (e) => e && e.lat !== undefined && e.lng !== undefined
+      );
+
+      if (
+        firstExifWithCoords &&
+        (!observationData.coordinates ||
+          (!observationData.coordinates.lat && !observationData.coordinates.lng))
+      ) {
+        updatePayload.coordinates = {
+          lat: firstExifWithCoords.lat,
+          lng: firstExifWithCoords.lng,
+        };
+      }
+
+      await db
+        .collection("observations")
+        .doc(params.id)
+        .set(updatePayload, { merge: true });
+
+      return reply.status(200).send({
+        uploadedImages: result.uploadedImages,
+        exifData: result.exifData,
+      });
+    }
+  );
+}
