@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 export default function HomePage() {
@@ -27,6 +28,7 @@ export default function HomePage() {
 
   const observations = [
     {
+      id: "1",
       title: "Первое цветение берёзы",
       place: "Якутск",
       date: "1 апреля 2026",
@@ -35,6 +37,7 @@ export default function HomePage() {
         "На южном склоне появились первые серёжки, почки заметно раскрылись.",
     },
     {
+      id: "2",
       title: "Первые устойчивые проталины",
       place: "Намский улус",
       date: "30 марта 2026",
@@ -43,6 +46,7 @@ export default function HomePage() {
         "На открытых участках почвы появились большие проталины после нескольких тёплых дней.",
     },
     {
+      id: "3",
       title: "Появление талой воды у берега",
       place: "Покровск",
       date: "29 марта 2026",
@@ -57,7 +61,29 @@ export default function HomePage() {
       <section className="hero">
         <div className="container hero__grid">
           <div>
-            <span className="eyebrow">Фенологические наблюдения Якутии</span>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                marginBottom: 16,
+              }}
+            >
+              <Image
+                src="/logo.svg"
+                alt="Phenology Platform"
+                width={44}
+                height={44}
+                priority
+              />
+              <div>
+                <span className="eyebrow" style={{ display: "block" }}>
+                  Phenology Platform
+                </span>
+                <span className="muted">Фенологические наблюдения Якутии</span>
+              </div>
+            </div>
+
             <h1 className="hero__title">
               Платформа для сбора и анализа сезонных изменений природы
             </h1>
@@ -81,9 +107,27 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="hero__panel card">
+          <div className="hero__panel card" style={{ overflow: "hidden" }}>
             <div className="hero-card">
-              <div className="hero-card__image" />
+              <div
+                className="hero-card__image"
+                style={{
+                  position: "relative",
+                  minHeight: 280,
+                  borderRadius: 20,
+                  overflow: "hidden",
+                }}
+              >
+                <Image
+                  src="/hero-phenology.jpg"
+                  alt="Фенологическое наблюдение в природе"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 520px"
+                  style={{ objectFit: "cover" }}
+                />
+              </div>
+
               <div className="hero-card__content">
                 <div className="hero-card__top">
                   <span className="badge">Новое наблюдение</span>
@@ -164,8 +208,24 @@ export default function HomePage() {
 
           <div className="observation-grid">
             {observations.map((item) => (
-              <article className="card observation-card" key={item.title}>
-                <div className="observation-card__image" />
+              <article className="card observation-card" key={item.id}>
+                <div
+                  className="observation-card__image"
+                  style={{
+                    position: "relative",
+                    minHeight: 180,
+                    overflow: "hidden",
+                  }}
+                >
+                  <Image
+                    src="/hero-phenology.jpg"
+                    alt={item.title}
+                    fill
+                    sizes="(max-width: 768px) 100vw, 360px"
+                    style={{ objectFit: "cover" }}
+                  />
+                </div>
+
                 <div className="observation-card__body">
                   <div className="observation-card__top">
                     <span className="badge badge--soft">{item.tag}</span>
@@ -174,7 +234,7 @@ export default function HomePage() {
                   <h3>{item.title}</h3>
                   <div className="observation-card__place">{item.place}</div>
                   <p>{item.description}</p>
-                  <Link className="text-link" href="/observations/1">
+                  <Link className="text-link" href={`/observations/${item.id}`}>
                     Открыть карточку
                   </Link>
                 </div>

@@ -1,9 +1,9 @@
 import { db } from "../../config/firebase";
 import {
-    CreateObservationDto,
-    MyObservationsQueryDto,
-    ObservationStatus,
-    ObservationSummaryDto,
+  CreateObservationDto,
+  MyObservationsQueryDto,
+  ObservationStatus,
+  ObservationSummaryDto,
 } from "./observation.schemas";
 
 type ObservationCoordinates = {
@@ -15,6 +15,9 @@ type ObservationDocument = {
   title: string;
   description: string;
   category: string;
+  eventType: string;
+  locality: string;
+  observationDate: string | null;
   coordinates: ObservationCoordinates;
   regionId: string | null;
   images: string[];
@@ -61,34 +64,35 @@ function mapObservationSummary(
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
     coordinates: data.coordinates,
-    previewImage: data.images[0],
+    previewImage: data.images?.[0],
   };
 }
 
 export async function createObservation(
   authorId: string,
   dto: CreateObservationDto
-) : Promise<ObservationResponseDto> {
+): Promise<ObservationResponseDto> {
   const now = new Date().toISOString();
 
   const payload: ObservationDocument = {
     title: dto.title,
     description: dto.description,
     category: dto.category,
+    eventType: dto.eventType,
+    locality: dto.locality,
+    observationDate: dto.observationDate ?? null,
     coordinates: dto.coordinates,
     regionId: dto.regionId ?? null,
-    images: dto.images,
+    images: [],
     authorId,
     status: dto.status ?? "pending",
     createdAt: now,
     updatedAt: now,
   };
 
-  const ref = await db.collection("observations").add({
-    ...payload,
-  });
-
+  const ref = await db.collection("observations").add(payload);
   const snap = await ref.get();
+
   return mapObservationSnapshot(snap);
 }
 
@@ -139,16 +143,12 @@ export async function listMyObservations(
     const aData = a.data() as ObservationDocument;
     const bData = b.data() as ObservationDocument;
 
-    const aValue = aData[query.sortBy];
-    const bValue = bData[query.sortBy];
+    const aValue = String(aData[query.sortBy] ?? "");
+    const bValue = String(bData[query.sortBy] ?? "");
 
     const comparison = aValue.localeCompare(bValue);
 
-    if (query.sortOrder === "asc") {
-      return comparison;
-    }
-
-    return -comparison;
+    return query.sortOrder === "asc" ? comparison : -comparison;
   });
 
   const total = sorted.length;

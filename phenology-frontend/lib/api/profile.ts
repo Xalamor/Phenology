@@ -1,4 +1,4 @@
-import { apiRequest } from "./http";
+import { apiRequest } from "@/lib/api/http";
 
 export type ProfileStatsDto = {
   totalObservations: number;
@@ -8,41 +8,49 @@ export type ProfileStatsDto = {
 };
 
 export type ProfileDto = {
-  id: string;
   email: string;
-  name?: string;
-  role: "user" | "admin";
-  status?: "active" | "blocked";
-  region?: string;
-  about?: string;
-  notificationsEmail?: boolean;
-  notificationsSeasonal?: boolean;
-  notificationsModeration?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-  stats?: ProfileStatsDto;
-};
-
-export type UpdateProfileDto = {
   name: string;
+  role: string;
+  status: string;
   region: string;
   about: string;
   notificationsEmail: boolean;
   notificationsSeasonal: boolean;
   notificationsModeration: boolean;
+  createdAt: string;
+  updatedAt: string;
+  stats: ProfileStatsDto;
 };
 
-export async function getMyProfile() {
-  return await apiRequest<ProfileDto>("/profile", {
+export type UpdateProfileDto = {
+  name?: string;
+  region?: string;
+  about?: string;
+  notificationsEmail?: boolean;
+  notificationsSeasonal?: boolean;
+  notificationsModeration?: boolean;
+};
+
+export async function getProfile(): Promise<ProfileDto> {
+  return apiRequest<ProfileDto>("/profile", {
     method: "GET",
     auth: true,
   });
 }
 
-export async function updateMyProfile(payload: UpdateProfileDto) {
-  return await apiRequest<ProfileDto>("/profile", {
+export async function updateProfile(
+  payload: UpdateProfileDto
+): Promise<ProfileDto> {
+  return apiRequest<ProfileDto>("/profile", {
     method: "PATCH",
     auth: true,
-    body: payload,
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
   });
 }
+
+// backward-compatible exports for existing pages
+export const getMyProfile = getProfile;
+export const updateMyProfile = updateProfile;

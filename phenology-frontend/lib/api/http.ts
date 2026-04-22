@@ -1,98 +1,79 @@
-import { firebaseAuth } from "../firebase/client";
-import { API_URL } from "./config";
+import { firebaseAuth } from "@/lib/firebase/client";
 
-type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+const API_URL = process.env.NEXT_PUBLIC_API_URL?.trim();
 
-type RequestOptions = {
-  method?: HttpMethod;
-  body?: unknown;
-  auth?: boolean;
-  headers?: Record<string, string>;
-};
-
-export class ApiError extends Error {
-  status: number;
-  data: unknown;
-
-  constructor(message: string, status: number, data: unknown) {
-    super(message);
-    this.status = status;
-    this.data = data;
-  }
+if (!API_URL) {
+  throw new Error("NEXT_PUBLIC_API_URL is not set");
 }
 
-async function getAuthToken(): Promise<string | null> {
+export type ApiRequestOptions = RequestInit & {
+  headers?: HeadersInit;
+  auth?: boolean;
+};
+
+async function getFirebaseIdToken(): Promise<string | null> {
   const user = firebaseAuth.currentUser;
 
   if (!user) {
     return null;
   }
 
-  return await user.getIdToken();
+  return user.getIdToken();
 }
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestOptions = {}
+  options: ApiRequestOptions = {}
 ): Promise<T> {
-  const {
-    method = "GET",
-    body,
-    auth = false,
-    headers = {},
-  } = options;
+  const { auth = true, headers: rawHeaders, ...restOptions } = options;
 
-  const finalHeaders: Record<string, string> = {
-    ...headers,
-  };
-
-  if (body !== undefined) {
-    finalHeaders["Content-Type"] = "application/json";
-  }
+  const headers = new Headers(rawHeaders ?? {});
+  const isFormData =
+    typeof FormData !== "undefined" && restOptions.body instanceof FormData;
 
   if (auth) {
-    const token = await getAuthToken();
+    const token = await getFirebaseIdToken();
 
     if (!token) {
-      throw new ApiError("User is not authenticated", 401, null);
+      throw new Error("Unauthorized");
     }
 
-    finalHeaders["Authorization"] = `Bearer ${token}`;
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  if (!isFormData && restOptions.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
   }
 
   const response = await fetch(`${API_URL}${path}`, {
-    method,
-    headers: finalHeaders,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  }).catch((error: unknown) => {
-    const message =
-      error instanceof Error && error.message
-        ? error.message
-        : "Network request failed";
-
-    throw new ApiError(
-      `Unable to connect to API at ${API_URL}. ${message}`,
-      0,
-      null
-    );
+    ...restOptions,
+    headers,
   });
 
-  const contentType = response.headers.get("content-type") || "";
-  const isJson = contentType.includes("application/json");
-
-  const data = isJson ? await response.json() : await response.text();
-
   if (!response.ok) {
-    const message =
-      typeof data === "object" &&
-      data !== null &&
-      "message" in data &&
-      typeof (data as { message?: unknown }).message === "string"
-        ? (data as { message: string }).message
-        : `Request failed with status ${response.status}`;
+    let message = `Request failed with status ${response.status}`;
 
-    throw new ApiError(message, response.status, data);
+    try {
+      const errorData = await response.json();
+      if (errorData?.message) {
+        message = errorData.message;
+      }
+    } catch {
+      // ignore json parse errors
+    }
+
+    throw new Error(message);
   }
 
-  return data as T;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+
+  if (contentType.includes("application/json")) {
+    return (await response.json()) as T;
+  }
+
+  return (await response.text()) as T;
 }

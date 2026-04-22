@@ -1,67 +1,98 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  approveObservation,
+  getPendingObservations,
+  rejectObservation,
+  type ModerationItem,
+} from "@/lib/api/admin";
 
-type ModerationStatus = "pending" | "approved" | "rejected";
+function formatObservationDate(item: ModerationItem) {
+  const raw = item.observedAt || item.createdAt;
+  if (!raw) return "Дата не указана";
 
-type ModerationItem = {
-  id: number;
-  title: string;
-  category: string;
-  locality: string;
-  date: string;
-  status: ModerationStatus;
-  description: string;
-};
+  const date = new Date(raw);
 
-const MOCK_DATA: ModerationItem[] = [
-  {
-    id: 1,
-    title: "Цветение берёзы",
-    category: "Растения",
-    locality: "Якутск",
-    date: "1 апреля 2026",
-    status: "pending",
-    description: "Появились первые серёжки, почки раскрываются",
-  },
-  {
-    id: 2,
-    title: "Проталины",
-    category: "Сезонные изменения",
-    locality: "Намский улус",
-    date: "30 марта 2026",
-    status: "pending",
-    description: "На открытых участках появились проталины",
-  },
-  {
-    id: 3,
-    title: "Ледоход",
-    category: "Водоёмы",
-    locality: "Ленский район",
-    date: "2 апреля 2026",
-    status: "approved",
-    description: "Началось движение льда",
-  },
-];
+  if (Number.isNaN(date.getTime())) {
+    return "Дата не указана";
+  }
+
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
 
 export default function ModerationPage() {
-  const [items, setItems] = useState(MOCK_DATA);
+  const [items, setItems] = useState<ModerationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionId, setActionId] = useState<string | null>(null);
 
-  const handleApprove = (id: number) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, status: "approved" } : item
-      )
-    );
+  useEffect(() => {
+    let active = true;
+
+    const load = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const data = await getPendingObservations();
+
+        if (!active) return;
+        setItems(data);
+      } catch (err) {
+        console.error(err);
+        if (!active) return;
+        setError("Не удалось загрузить наблюдения на модерацию");
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    load();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const pendingCount = useMemo(
+    () => items.filter((item) => item.status === "pending").length,
+    [items]
+  );
+
+  const handleApprove = async (id: string) => {
+    try {
+      setActionId(id);
+      await approveObservation(id);
+
+      setItems((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      console.error(err);
+      setError("Не удалось одобрить наблюдение");
+    } finally {
+      setActionId(null);
+    }
   };
 
-  const handleReject = (id: number) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, status: "rejected" } : item
-      )
-    );
+  const handleReject = async (id: string) => {
+    try {
+      setActionId(id);
+      await rejectObservation(id);
+
+      setItems((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      console.error(err);
+      setError("Не удалось отклонить наблюдение");
+    } finally {
+      setActionId(null);
+    }
   };
 
   return (
@@ -71,16 +102,32 @@ export default function ModerationPage() {
           <span className="eyebrow">Модерация</span>
           <h2>Проверка наблюдений</h2>
         </div>
-        <p>Подтверждайте или отклоняйте пользовательские записи</p>
+        <p>
+          {loading
+            ? "Загрузка наблюдений..."
+            : `На проверке: ${pendingCount}`}
+        </p>
       </div>
+
+      {error && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <p>{error}</p>
+        </div>
+      )}
+
+      {!loading && items.length === 0 && !error && (
+        <div className="card">
+          <p>Новых наблюдений на модерации пока нет.</p>
+        </div>
+      )}
 
       <div className="admin-moderation-list">
         {items.map((item) => (
           <article key={item.id} className="card moderation-card">
             <div className="moderation-card__top">
               <div>
-                <h3>{item.title}</h3>
-                <span className="muted">{item.locality}</span>
+                <h3>{item.title || "Без названия"}</h3>
+                <span className="muted">{item.locality || "Локация не указана"}</span>
               </div>
 
               <span
@@ -101,11 +148,11 @@ export default function ModerationPage() {
             </div>
 
             <div className="moderation-card__meta">
-              <span>{item.category}</span>
-              <span>{item.date}</span>
+              <span>{item.category || "Без категории"}</span>
+              <span>{formatObservationDate(item)}</span>
             </div>
 
-            <p>{item.description}</p>
+            <p>{item.description || "Описание отсутствует"}</p>
 
             <div className="moderation-card__actions">
               <Link
@@ -120,15 +167,17 @@ export default function ModerationPage() {
                   <button
                     className="btn btn--primary btn--sm"
                     onClick={() => handleApprove(item.id)}
+                    disabled={actionId === item.id}
                   >
-                    Одобрить
+                    {actionId === item.id ? "Сохранение..." : "Одобрить"}
                   </button>
 
                   <button
                     className="btn btn--ghost btn--sm"
                     onClick={() => handleReject(item.id)}
+                    disabled={actionId === item.id}
                   >
-                    Отклонить
+                    {actionId === item.id ? "Сохранение..." : "Отклонить"}
                   </button>
                 </>
               )}

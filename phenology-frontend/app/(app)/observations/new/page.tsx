@@ -277,7 +277,7 @@ export default function NewObservationPage() {
     }));
   }
 
-  async function persistObservation(status: "draft" | "pending"): Promise<void> {
+    async function persistObservation(status: "draft" | "pending"): Promise<void> {
     if (!validateBaseFields()) {
       setActiveStep(1);
       return;
@@ -295,16 +295,12 @@ export default function NewObservationPage() {
 
     try {
       const created = await createObservation({
-        title: form.title,
-        description: [
-          form.description,
-          form.eventType ? `Фенофаза: ${form.eventType}` : "",
-          form.observationDate ? `Дата наблюдения: ${form.observationDate}` : "",
-          form.locality ? `Локация: ${form.locality}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        title: form.title.trim(),
+        description: form.description.trim(),
         category: form.category,
+        eventType: form.eventType,
+        locality: form.locality.trim(),
+        observationDate: form.observationDate || undefined,
         coordinates: {
           lat: Number(form.latitude),
           lng: Number(form.longitude),

@@ -1,11 +1,4 @@
-import { firebaseAuth } from "../firebase/client";
-import { API_URL } from "./config";
-import { ApiError, apiRequest } from "./http";
-
-export type Coordinates = {
-  lat: number;
-  lng: number;
-};
+import { apiRequest } from "@/lib/api/http";
 
 export type ObservationStatus =
   | "draft"
@@ -14,14 +7,26 @@ export type ObservationStatus =
   | "rejected"
   | "needs_revision";
 
+export type ObservationCoordinates = {
+  lat: number;
+  lng: number;
+};
+
 export type AiAnalysisResult = {
   speciesName: string;
   speciesLatin: string;
-  kingdom: "plant" | "animal";
   confidence: number;
   phenophase: string;
+  kingdom: string;
   estimatedSizeCm: number | null;
   description: string;
+};
+
+export type ObservationAiResultEntry = {
+  imageUrl: string;
+  result: AiAnalysisResult;
+  accepted: boolean | null;
+  analyzedAt: string;
 };
 
 export type ObservationDto = {
@@ -29,19 +34,17 @@ export type ObservationDto = {
   title: string;
   description: string;
   category: string;
-  coordinates: Coordinates;
+  eventType?: string;
+  locality?: string;
+  observationDate?: string | null;
+  coordinates: ObservationCoordinates;
   regionId?: string | null;
   images: string[];
-  authorId: string;
+  aiResults: ObservationAiResultEntry[];
+  authorId?: string;
   status: ObservationStatus;
   createdAt: string;
   updatedAt: string;
-  aiResults?: Array<{
-    imageUrl: string;
-    result: AiAnalysisResult;
-    accepted: boolean | null;
-    analyzedAt: string;
-  }>;
 };
 
 export type ObservationSummaryDto = {
@@ -51,7 +54,7 @@ export type ObservationSummaryDto = {
   status: ObservationStatus;
   createdAt: string;
   updatedAt: string;
-  coordinates: Coordinates;
+  coordinates: ObservationCoordinates;
   previewImage?: string;
 };
 
@@ -62,14 +65,42 @@ export type MyObservationsResponseDto = {
   limit: number;
 };
 
+export type GetMyObservationsParams = {
+  status?: ObservationStatus;
+  page?: number;
+  limit?: number;
+  sortBy?: "createdAt" | "updatedAt" | "title" | "category" | "status";
+  sortOrder?: "asc" | "desc";
+};
+
 export type CreateObservationDto = {
   title: string;
   description: string;
   category: string;
-  coordinates: Coordinates;
+  eventType: string;
+  locality: string;
+  observationDate?: string;
+  coordinates: ObservationCoordinates;
   regionId?: string;
-  images?: string[];
-  status?: "draft" | "pending";
+  status: "draft" | "pending";
+};
+
+export type CreateObservationResponseDto = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  eventType: string;
+  locality: string;
+  observationDate: string | null;
+  coordinates: ObservationCoordinates;
+  regionId: string | null;
+  images: string[];
+  aiResults: ObservationAiResultEntry[];
+  authorId: string;
+  status: ObservationStatus;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type ExifDto = {
@@ -78,164 +109,155 @@ export type ExifDto = {
   date?: string;
 } | null;
 
-export type UploadImagesResponseDto = {
+export type AnalyzeTempImageResponseDto = {
+  result: AiAnalysisResult;
+  exif: ExifDto;
+};
+
+export type UploadObservationImagesResponseDto = {
   uploadedImages: string[];
   exifData: ExifDto[];
 };
 
 export type MapFeature = {
-  type: "Feature";
+  id: string;
   geometry: {
     type: "Point";
     coordinates: [number, number];
   };
   properties: {
-    id?: string;
-    title?: string;
-    category?: string;
-    status?: string;
-    createdAt?: string;
-    previewImage?: string | null;
-    count?: number;
+    id: string;
+    title: string;
+    category: string;
+    status: ObservationStatus;
+    createdAt: string;
+    count: number;
   };
 };
 
-export type GeoJsonFeatureCollection = {
-  type: "FeatureCollection";
+export type MapFeaturesResponseDto = {
   features: MapFeature[];
 };
 
-async function getAuthToken(): Promise<string> {
-  const user = firebaseAuth.currentUser;
+function buildQuery(params: Record<string, string | number | undefined>) {
+  const search = new URLSearchParams();
 
-  if (!user) {
-    throw new ApiError("User is not authenticated", 401, null);
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
   }
 
-  return await user.getIdToken();
+  const query = search.toString();
+  return query ? `?${query}` : "";
+}
+
+function normalizeObservation<T extends Record<string, unknown>>(item: T): T {
+  return {
+    ...item,
+    images: Array.isArray(item.images) ? item.images : [],
+    aiResults: Array.isArray(item.aiResults) ? item.aiResults : [],
+  };
 }
 
 export async function getObservations(): Promise<ObservationDto[]> {
-  return await apiRequest<ObservationDto[]>("/observations", {
+  const data = await apiRequest<ObservationDto[]>("/observations", {
     method: "GET",
+    auth: false,
   });
+
+  return data.map((item) => normalizeObservation(item) as ObservationDto);
 }
 
 export async function getObservationById(id: string): Promise<ObservationDto> {
-  return await apiRequest<ObservationDto>(`/observations/${id}`, {
+  const data = await apiRequest<ObservationDto>(`/observations/${id}`, {
     method: "GET",
+    auth: false,
+  });
+
+  return normalizeObservation(data) as ObservationDto;
+}
+
+export async function getMyObservations(
+  params: GetMyObservationsParams = {}
+): Promise<MyObservationsResponseDto> {
+  const query = buildQuery({
+    status: params.status,
+    page: params.page,
+    limit: params.limit,
+    sortBy: params.sortBy,
+    sortOrder: params.sortOrder,
+  });
+
+  return apiRequest<MyObservationsResponseDto>(`/my/observations${query}`, {
+    method: "GET",
+    auth: true,
   });
 }
 
-export async function getMyObservations(params?: {
-  status?: ObservationStatus;
-  sortBy?: "createdAt" | "updatedAt";
-  sortOrder?: "asc" | "desc";
-  page?: number;
-  limit?: number;
-}): Promise<MyObservationsResponseDto> {
-  const search = new URLSearchParams();
-
-  if (params?.status) search.set("status", params.status);
-  if (params?.sortBy) search.set("sortBy", params.sortBy);
-  if (params?.sortOrder) search.set("sortOrder", params.sortOrder);
-  if (params?.page) search.set("page", String(params.page));
-  if (params?.limit) search.set("limit", String(params.limit));
-
-  const query = search.toString();
-
-  return await apiRequest<MyObservationsResponseDto>(
-    `/my/observations${query ? `?${query}` : ""}`,
-    {
-      method: "GET",
-      auth: true,
-    }
-  );
-}
-
-export async function createObservation(payload: CreateObservationDto): Promise<ObservationDto> {
-  return await apiRequest<ObservationDto>("/observations", {
+export async function createObservation(
+  payload: CreateObservationDto
+): Promise<CreateObservationResponseDto> {
+  const data = await apiRequest<CreateObservationResponseDto>("/observations", {
     method: "POST",
     auth: true,
-    body: payload,
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
   });
+
+  return normalizeObservation(data) as CreateObservationResponseDto;
 }
 
 export async function uploadObservationImages(
   observationId: string,
   files: File[]
-): Promise<UploadImagesResponseDto> {
+): Promise<UploadObservationImagesResponseDto> {
   const formData = new FormData();
 
   for (const file of files) {
-    formData.append("file", file);
+    formData.append("files", file);
   }
 
-  const token = await getAuthToken();
-
-  const response = await fetch(`${API_URL}/observations/${observationId}/images`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    body: formData,
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new ApiError(
-      typeof data?.message === "string"
-        ? data.message
-        : `Request failed with status ${response.status}`,
-      response.status,
-      data
-    );
-  }
-
-  return data as UploadImagesResponseDto;
+  return apiRequest<UploadObservationImagesResponseDto>(
+    `/observations/${observationId}/images`,
+    {
+      method: "POST",
+      auth: true,
+      body: formData,
+    }
+  );
 }
 
-export async function analyzeTempImage(file: File): Promise<{ result: AiAnalysisResult; exif: ExifDto }> {
+export async function analyzeTempImage(
+  file: File
+): Promise<AnalyzeTempImageResponseDto> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const token = await getAuthToken();
-
-  const response = await fetch(`${API_URL}/images/ai-analyze`, {
+  return apiRequest<AnalyzeTempImageResponseDto>("/images/ai-analyze", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    auth: true,
     body: formData,
   });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new ApiError(
-      typeof data?.message === "string"
-        ? data.message
-        : `Request failed with status ${response.status}`,
-      response.status,
-      data
-    );
-  }
-
-  return data as { result: AiAnalysisResult; exif: ExifDto };
 }
 
 export async function analyzeObservationImage(
   observationId: string,
   imageIndex: number,
-  prompt?: string
+  payload?: { prompt?: string }
 ): Promise<AiAnalysisResult> {
-  return await apiRequest<AiAnalysisResult>(
+  return apiRequest<AiAnalysisResult>(
     `/observations/${observationId}/images/${imageIndex}/ai-analyze`,
     {
       method: "POST",
       auth: true,
-      body: prompt ? { prompt } : {},
+      headers: payload
+        ? {
+            "Content-Type": "application/json",
+          }
+        : undefined,
+      body: payload ? JSON.stringify(payload) : undefined,
     }
   );
 }
@@ -246,68 +268,143 @@ export async function confirmObservationImageAi(
   accepted: boolean,
   speciesName?: string
 ): Promise<{ message: string; accepted: boolean }> {
-  return await apiRequest<{ message: string; accepted: boolean }>(
+  return apiRequest<{ message: string; accepted: boolean }>(
     `/observations/${observationId}/images/${imageIndex}/ai-confirm`,
     {
       method: "POST",
       auth: true,
-      body: {
-        accepted,
-        ...(speciesName ? { speciesName } : {}),
+      headers: {
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify({
+        accepted,
+        speciesName,
+      }),
     }
   );
 }
 
 export async function getMapObservations(params?: {
   category?: string;
-  from?: string;
-  to?: string;
-}): Promise<GeoJsonFeatureCollection> {
-  const search = new URLSearchParams();
-  if (params?.category) search.set("category", params.category);
-  if (params?.from) search.set("from", params.from);
-  if (params?.to) search.set("to", params.to);
-  const query = search.toString();
+}): Promise<MapFeaturesResponseDto> {
+  const observations = await getObservations();
 
-  return await apiRequest<GeoJsonFeatureCollection>(
-    `/maps/observations${query ? `?${query}` : ""}`,
-    { method: "GET" }
-  );
+  const features = observations
+    .filter((item) => {
+      if (!item.coordinates) return false;
+      if (!Number.isFinite(item.coordinates.lat)) return false;
+      if (!Number.isFinite(item.coordinates.lng)) return false;
+      if (params?.category && item.category !== params.category) return false;
+      return true;
+    })
+    .map<MapFeature>((item) => ({
+      id: item.id,
+      geometry: {
+        type: "Point",
+        coordinates: [item.coordinates.lng, item.coordinates.lat],
+      },
+      properties: {
+        id: item.id,
+        title: item.title,
+        category: item.category,
+        status: item.status,
+        createdAt: item.createdAt,
+        count: 1,
+      },
+    }));
+
+  return { features };
 }
 
-export async function getMapHeat(category?: string): Promise<GeoJsonFeatureCollection> {
-  const query = category ? `?category=${encodeURIComponent(category)}` : "";
-  return await apiRequest<GeoJsonFeatureCollection>(`/maps/heat${query}`, {
-    method: "GET",
-  });
-}
-
-export async function exportMyObservationsCsv(params?: {
-  from?: string;
-  to?: string;
-}): Promise<Blob> {
-  const token = await getAuthToken();
-  const search = new URLSearchParams();
-  if (params?.from) search.set("from", params.from);
-  if (params?.to) search.set("to", params.to);
-  const query = search.toString();
-
-  const response = await fetch(`${API_URL}/export/observations.csv${query ? `?${query}` : ""}`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+export async function getMapHeat(
+  category?: string
+): Promise<MapFeaturesResponseDto> {
+  const { features } = await getMapObservations({
+    category: category || undefined,
   });
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new ApiError(
-      text || `Request failed with status ${response.status}`,
-      response.status,
-      text
-    );
+  const buckets = new Map<string, MapFeature>();
+
+  for (const feature of features) {
+    const lng = Number(feature.geometry.coordinates[0].toFixed(2));
+    const lat = Number(feature.geometry.coordinates[1].toFixed(2));
+    const key = `${lng}:${lat}`;
+
+    const existing = buckets.get(key);
+
+    if (existing) {
+      existing.properties.count += 1;
+      continue;
+    }
+
+    buckets.set(key, {
+      id: feature.id,
+      geometry: {
+        type: "Point",
+        coordinates: [lng, lat],
+      },
+      properties: {
+        id: feature.properties.id,
+        title: feature.properties.title,
+        category: feature.properties.category,
+        status: feature.properties.status,
+        createdAt: feature.properties.createdAt,
+        count: 1,
+      },
+    });
   }
 
-  return await response.blob();
+  return {
+    features: Array.from(buckets.values()),
+  };
+}
+
+export async function exportMyObservationsCsv(
+  params: GetMyObservationsParams = {}
+): Promise<Blob> {
+  const data = await getMyObservations({
+    ...params,
+    page: params.page ?? 1,
+    limit: params.limit ?? 1000,
+  });
+
+  const escapeCsv = (value: unknown) => {
+    const str = String(value ?? "");
+    if (str.includes('"') || str.includes(",") || str.includes("\n")) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const header = [
+    "id",
+    "title",
+    "category",
+    "status",
+    "createdAt",
+    "updatedAt",
+    "latitude",
+    "longitude",
+    "previewImage",
+  ];
+
+  const rows = data.items.map((item) => [
+    item.id,
+    item.title,
+    item.category,
+    item.status,
+    item.createdAt,
+    item.updatedAt,
+    item.coordinates?.lat ?? "",
+    item.coordinates?.lng ?? "",
+    item.previewImage ?? "",
+  ]);
+
+  const csv = [header, ...rows]
+    .map((row) => row.map(escapeCsv).join(","))
+    .join("\n");
+
+  return new Blob(["\uFEFF", csv], {
+    type: "text/csv;charset=utf-8;",
+  });
 }
